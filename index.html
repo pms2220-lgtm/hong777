@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<script>
+/* ============================================================
+   [여기만 채우세요] 따옴표 사이에 두 값을 붙여 넣으면 됩니다.
+   주의: 관리자 비밀 키(service_role, sb_secret_...)는 절대 넣지 마세요.
+         반드시 공개 열쇠(anon key 또는 sb_publishable_...)만 넣으세요.
+   ============================================================ */
+const SUPABASE_URL      = 'https://kxydgtfussjdzockzzfq.supabase.co';   // Supabase 주소(URL)
+const SUPABASE_ANON_KEY = 'sb_publishable_frHNseOU67YhS6jXUn6X5g_FRLhUGS2';   // Supabase 공개 열쇠(anon key)
+
+
+/* ------------------------------------------------------------
+   [필요할 때 고치는 목록]
+   ------------------------------------------------------------ */
+
+// 예약할 수 있는 공간·차량  (label = 화면에 보이는 이름, value = DB에 저장되는 이름)
+//
+// 주의: 1단계 SQL이 DB에서도 이 이름들만 받도록 막아 두었습니다.
+//       항목을 추가하거나 value를 바꿀 때는 SQL Editor에서 아래도 함께 실행하세요.
+//       (괄호 안에는 예전 이름과 새 이름을 모두 적어야 합니다.)
+//   ALTER TABLE public.reservations DROP CONSTRAINT reservations_resource_check;
+//   ALTER TABLE public.reservations ADD CONSTRAINT reservations_resource_check
+//     CHECK (resource IN ('본관 1층 프로그램실', '...나머지 이름 모두...', '새 이름'));
+const PLACES = [
+  { group: '본관', items: [
+    { label: '1층 프로그램실', value: '본관 1층 프로그램실' },
+    { label: '2층 대강당',     value: '본관 2층 대강당' },
+    { label: '2층 상담실',     value: '본관 2층 상담실' }
+  ]},
+  { group: '별관', items: [
+    { label: '1층 서예실',     value: '별관 1층 서예실' },
+    { label: '1층 사랑방',     value: '별관 1층 사랑방' },
+    { label: '2층 프로그램실', value: '별관 2층 프로그램실' }
+  ]},
+  { group: '공용차량', items: [
+    { label: '2090 차량',      value: '공용차량 2090' },
+    { label: '4530 차량',      value: '공용차량 4530' }
+  ]}
+];
+
+// 담당부서 (월간 실적은 DB에서도 이 5개만 받습니다)
+const DEPARTMENTS = ['재가돌봄', '노인일자리', '프로그램', '응급안전', '행정'];
+
+// 5점 질문의 점수별 문구
+const SCORE_LABELS = { 5: '매우 그렇다', 4: '그렇다', 3: '보통이다', 2: '그렇지 않다', 1: '전혀 그렇지 않다' };
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>홍성군노인종합복지관 공용 업무 포털</title>
+
+<!-- Supabase 연결 도구와 QR코드 도구 (integrity는 파일이 바뀌지 않았는지 확인하는 값이니 지우지 마세요) -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
+        integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.5.2/qrcode.js"
+        integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
+
+<style>
+:root {
+  --bg: #eff3f2; --card: #ffffff; --ink: #17262a; --sub: #50636a; --line: #cfdadb;
+  --main: #0d5a63; --main-dark: #08434a; --soft: #dfeeee; --today: #ffd45c; --danger: #a92b22;
+  --radius: 10px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font-size: 17px; line-height: 1.55;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 1.5rem; line-height: 1.3; }
+h3 { font-size: 1.12rem; line-height: 1.4; }
+.sub { color: var(--sub); font-size: .94rem; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* 버튼과 입력 칸 */
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  min-height: 44px; padding: 8px 16px; border: 1px solid #9fb3b5; border-radius: 8px;
+  background: #fff; cursor: pointer; font-weight: 600;
+}
+button:hover { background: var(--soft); }
+button.primary { background: var(--main); border-color: var(--main); color: #fff; }
+button.primary:hover { background: var(--main-dark); }
+button.danger { color: var(--danger); border-color: #d9aaa6; }
+button.danger:hover { background: #fbeceb; }
+button.small { min-height: 40px; padding: 5px 12px; font-size: .94rem; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid #e08a00; outline-offset: 2px; }
+input, select, textarea {
+  width: 100%; min-height: 46px; padding: 9px 12px; border: 1px solid #8fa4a7; border-radius: 8px; background: #fff;
+}
+textarea { min-height: 96px; resize: vertical; }
+label.field { display: block; font-weight: 600; }
+label.field > input, label.field > select, label.field > textarea { display: block; margin-top: 5px; font-weight: 400; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid > .full { grid-column: 1 / -1; }
+.check { display: flex; gap: 10px; align-items: center; font-weight: 600; }
+.check input { width: 22px; height: 22px; min-height: 0; flex: none; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.between { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
+.stack { display: grid; gap: 16px; }
+.stack > *, .grid > * { min-width: 0; }
+.error { color: var(--danger); font-weight: 600; }
+.error:empty { display: none; }
+.empty { padding: 28px 16px; text-align: center; color: var(--sub); background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); }
+
+/* 위쪽 제목과 메뉴 */
+.top { background: var(--main); color: #fff; }
+.top .in { max-width: 1240px; margin: 0 auto; padding: 16px 20px 0; }
+.top h1 { font-size: 1.4rem; line-height: 1.35; }
+.top .head { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.top .who { display: flex; gap: 12px; align-items: center; flex: none; font-size: .92rem; }
+.top .who button { background: transparent; border-color: #9cc4c7; color: #fff; white-space: nowrap; }
+.top .who button:hover { background: var(--main-dark); }
+.menu { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 16px; }
+.menu button {
+  border: 0; border-radius: 10px 10px 0 0; min-height: 54px; background: var(--main-dark); color: #e3f0f0; font-size: 1.06rem;
+}
+.menu button:hover { background: #06363c; }
+.menu button[aria-current="page"] { background: var(--bg); color: var(--main-dark); font-weight: 800; }
+main.page { max-width: 1240px; margin: 0 auto; padding: 26px 20px 70px; }
+main.page > section { display: grid; gap: 20px; }
+main.page > section > * { min-width: 0; }
+
+/* 로그인·안내 화면 */
+.center { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.box { width: min(440px, 100%); background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 30px 26px; }
+.box h1 { font-size: 1.45rem; line-height: 1.4; }
+
+/* 설문 목록 */
+.surveys { display: grid; gap: 12px; }
+.survey { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; display: grid; gap: 14px; }
+.tag { display: inline-block; padding: 1px 10px; border-radius: 6px; font-size: .88rem; font-weight: 700; background: #e4e9ea; color: #43555a; }
+.tag.on { background: var(--main); color: #fff; }
+.qrow { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
+
+/* 결과 그래프 */
+.result { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 10px; }
+.bar { display: grid; grid-template-columns: 11.5em 1fr 7.5em; gap: 10px; align-items: center; font-size: .96rem; }
+.bar .track { height: 20px; background: #e6edee; border-radius: 4px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--main); }
+.bar .val { text-align: right; }
+.avg { font-size: 1.35rem; font-weight: 800; color: var(--main-dark); }
+.opinions { margin: 0; padding-left: 1.3em; max-height: 300px; overflow: auto; }
+.opinions li { margin-bottom: 6px; white-space: pre-wrap; }
+
+/* 예약 현황 */
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+.now { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 28px; margin-top: 12px; }
+.now h4 { margin: 0; padding-bottom: 6px; border-bottom: 2px solid var(--main); font-size: 1rem; }
+.now .res { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.now .res:last-child { border-bottom: 0; }
+.now .busy { text-align: right; font-weight: 700; color: var(--main-dark); }
+.now .free { color: var(--sub); }
+.day { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.day .date { font-weight: 700; white-space: nowrap; }
+.day.today .date span { background: var(--today); padding: 2px 8px; border-radius: 6px; }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; }
+.slot { border: 1px solid #b9cdcf; border-radius: 8px; padding: 12px 14px; background: #f7fbfb; display: grid; gap: 4px; align-content: start; }
+.slot.off { background: #f3f3f3; color: #5f6b6e; border-style: dashed; }
+.slot.off .time { text-decoration: line-through; }
+.slot .time { font-weight: 800; color: var(--main-dark); }
+.slot .row { margin-top: 6px; }
+
+/* 월간 실적 */
+.filters { display: grid; grid-template-columns: repeat(3, minmax(0, 200px)); gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+.card b { display: block; font-size: 1.7rem; line-height: 1.3; color: var(--main-dark); }
+.tablewrap { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+tbody tr:last-child td { border-bottom: 0; }
+th { background: var(--soft); white-space: nowrap; }
+.r { text-align: right; white-space: nowrap; }
+td .row { flex-wrap: nowrap; }
+
+/* 작은 창 */
+dialog {
+  width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 0;
+  border: 0; border-radius: 14px; color: inherit; box-shadow: 0 20px 60px rgba(8, 40, 45, .35);
+}
+dialog.wide { width: min(860px, calc(100vw - 24px)); }
+dialog::backdrop { background: rgba(8, 35, 40, .55); }
+.dhead { position: sticky; top: 0; z-index: 1; background: #fff; display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.dbody { padding: 20px; display: grid; gap: 18px; }
+.dbody > * { min-width: 0; }
+.toast {
+  position: fixed; inset: auto auto 26px 50%; transform: translateX(-50%); width: max-content; margin: 0; border: 0; border-radius: 10px;
+  max-width: min(560px, calc(100vw - 32px)); padding: 13px 20px; background: #17262a; color: #fff; font-weight: 600; z-index: 99;
+}
+.toast.bad { background: var(--danger); }
+#qr { width: min(320px, 100%); height: auto; justify-self: center; image-rendering: pixelated; }
+
+/* 대리 입력 모드 */
+.proxybar { background: var(--today); position: sticky; top: 0; z-index: 2; }
+.proxybar .in { max-width: 900px; margin: 0 auto; padding: 12px 20px; }
+.proxy { max-width: 900px; margin: 0 auto; padding: 20px 20px 80px; display: grid; gap: 14px; }
+.scores { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.score { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 10px 4px; line-height: 1.25; border-width: 2px; }
+.score svg { width: 44px; height: 44px; }
+.score b { font-size: 1.2rem; }
+.score span { font-size: .88rem; font-weight: 500; }
+.score[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: #fff; }
+
+/* 어르신 응답 화면: 글씨와 버튼을 아주 크게 */
+.elder { max-width: 1000px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 18px 18px 0; display: flex; flex-direction: column; font-size: 26px; line-height: 1.45; background: #fff; }
+.elder .name { font-size: 22px; color: var(--sub); font-weight: 600; }
+.elder .prog { height: 12px; background: #e0e8e9; border-radius: 6px; margin: 10px 0 8px; overflow: hidden; }
+.elder .prog div { height: 100%; background: var(--main); }
+.elder h1 { font-size: 34px; line-height: 1.38; margin: 4px 0 14px; outline: none; }
+.elder .body { flex: 1; }
+.elder .scores { grid-template-columns: 1fr; gap: 8px; }
+.elder .score { grid-template-columns: 54px auto 1fr; justify-items: start; align-items: center; align-content: center; gap: 12px; padding: 6px 12px; min-height: 72px; border-radius: 14px; text-align: left; }
+.elder .score svg { width: 54px; height: 54px; }
+.elder .score b { font-size: 32px; }
+.elder .score span { font-size: 25px; font-weight: 700; }
+.elder textarea { font-size: 28px; min-height: 230px; border-width: 2px; border-radius: 14px; }
+.elder .error { font-size: 24px; margin-top: 14px; }
+.elder .nav { position: sticky; bottom: 0; background: #fff; display: grid; grid-template-columns: 1fr 2fr; gap: 12px; padding: 12px 0 14px; }
+.elder .nav.one { grid-template-columns: 1fr; }
+.elder .nav button { min-height: 76px; font-size: 30px; border-radius: 14px; border-width: 2px; }
+.elder .done { flex: 1; display: grid; align-content: center; justify-items: center; text-align: center; gap: 18px; }
+.elder .done svg { width: 150px; height: 150px; }
+
+@media (min-width: 800px) {
+  .elder { padding: 34px 40px 0; }
+  .elder h1 { font-size: 42px; margin-bottom: 30px; }
+  .elder .scores { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .elder .score { grid-template-columns: 1fr; justify-items: center; align-content: start; text-align: center; padding: 20px 6px; min-height: 230px; gap: 8px; }
+  .elder .score svg { width: 100px; height: 100px; }
+}
+@media (max-width: 1020px) {
+  /* 좁은 화면에서는 실적 표를 한 건씩 묶어 보여 줍니다. */
+  .tablewrap { background: none; border: 0; overflow: visible; }
+  table, tbody, tr, td { display: block; }
+  thead { display: none; }
+  tr { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 16px; margin-bottom: 12px; }
+  td, .r { display: flex; justify-content: space-between; gap: 16px; text-align: right; white-space: normal; padding: 7px 0; border-bottom: 1px solid #e7eded; }
+  td::before { content: attr(data-label); color: var(--sub); font-weight: 600; flex: none; text-align: left; }
+  tr td:last-child { border-bottom: 0; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  body { font-size: 16px; }
+  .top .in { padding: 12px 12px 0; }
+  .top h1 { font-size: 1.12rem; }
+  .top .email { display: none; }
+  .menu button { font-size: .93rem; padding: 6px 4px; line-height: 1.3; }
+  main.page { padding: 20px 14px 60px; }
+  .now { grid-template-columns: 1fr; gap: 16px; }
+  .day { grid-template-columns: 1fr; gap: 8px; }
+  .slots { grid-template-columns: 1fr; }
+  .card { padding: 12px 14px; }
+  .card b { font-size: 1.28rem; }
+  .bar { grid-template-columns: 1fr auto; gap: 3px 10px; }
+  .bar .track { grid-column: 1 / -1; grid-row: 2; height: 16px; }
+  .score span { font-size: .78rem; }
+}
+@media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .filters { grid-template-columns: 1fr 1fr; } .filters > :last-child { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript>이 화면을 보려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================================================
+   1. 공통 도구
+   ============================================================ */
+const app = document.getElementById('app');
+const params = new URLSearchParams(location.search);
+const isSurveyMode = params.get('mode') === 'survey';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let db = null;
+
+// 화면 요소 만들기. 글자는 항상 '글자'로만 넣으므로 응답에 섞인 코드가 실행되지 않습니다.
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(9).filter(x => x != null && x !== false));
+  return el;
+}
+const btn = (text, onclick, cls = '', extra = {}) => h('button', { type: 'button', class: cls, onclick, ...extra }, text);
+const field = (label, input, cls = '') => h('label', { class: 'field ' + cls }, label, input);
+const select = (options, value, extra = {}) => {
+  const s = h('select', extra, options.map(o => {
+    const [v, t] = Array.isArray(o) ? o : [o, o];
+    return h('option', { value: v }, t);
+  }));
+  if (value != null) s.value = value;
+  return s;
+};
+const won = n => Number(n || 0).toLocaleString('ko-KR');
+const pad = n => String(n).padStart(2, '0');
+
+// 날짜와 시간은 기기 설정과 상관없이 항상 한국 시간으로 계산합니다.
+const DAY = 86400000;
+const kst = t => new Date(new Date(t).getTime() + 9 * 3600000).toISOString();
+const kstDate = t => kst(t).slice(0, 10);
+const kstTime = t => kst(t).slice(11, 16);
+const today = () => kstDate(Date.now());
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+const weekday = d => new Date(d + 'T00:00:00Z').getUTCDay();
+const monday = d => addDays(d, -((weekday(d) + 6) % 7));
+const dayName = d => `${+d.slice(5, 7)}월 ${+d.slice(8)}일 (${'일월화수목금토'[weekday(d)]})`;
+const dotDate = d => `${d.slice(0, 4)}. ${+d.slice(5, 7)}. ${+d.slice(8, 10)}.`;
+const toStamp = (d, t) => `${d}T${t}:00+09:00`;
+
+// 짧은 알림
+let toastTimer;
+function toast(message, bad = false) {
+  document.querySelector('.toast')?.remove();
+  const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status', popover: 'manual' }, message);
+  document.body.append(t);
+  try { t.showPopover(); } catch { /* 오래된 브라우저에서는 그냥 화면 위에 보입니다. */ }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), bad ? 7000 : 3500);
+}
+
+// 오류를 쉬운 말로 바꾸기
+function easyError(e) {
+  const code = e?.code || '', msg = e?.message || String(e);
+  if (e?.easy) return msg;
+  if (code === '23P01') return '이미 예약된 시간입니다';
+  if (code === '42501') return '권한이 없습니다. 직원 명단에 등록된 계정인지 확인해 주세요.';
+  if (code === '23514') return '입력한 값이 저장 규칙에 맞지 않습니다. 내용을 다시 확인해 주세요.';
+  if (code === '23503') return '연결된 자료가 이미 삭제되었습니다. 화면을 새로고침해 주세요.';
+  if (code === '22003') return '숫자가 너무 큽니다. 다시 확인해 주세요.';
+  if (code === '42P01' || code === 'PGRST205') return '표를 찾을 수 없습니다. 1단계 SQL이 이 프로젝트에서 실행됐는지 확인해 주세요.';
+  if (code === 'PGRST301' || code === 'PGRST303' || /jwt expired/i.test(msg)) return '로그인 시간이 끝났습니다. 로그아웃한 뒤 다시 로그인해 주세요.';
+  if (/invalid api key/i.test(msg)) return '공개 열쇠(anon key)가 맞지 않습니다. 코드 맨 위의 값을 확인해 주세요.';
+  if (/invalid login credentials/i.test(msg)) return '이메일 또는 비밀번호가 맞지 않습니다.';
+  if (/email not confirmed/i.test(msg)) return '이메일 확인이 끝나지 않은 계정입니다. 관리자에게 문의해 주세요.';
+  if (/rate limit|too many/i.test(msg)) return '시도가 너무 많았습니다. 잠시 뒤 다시 해 주세요.';
+  if (/fetch|network|load failed/i.test(msg)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 해 주세요.';
+  return '처리하지 못했습니다. (' + msg + ')';
+}
+const easy = message => Object.assign(new Error(message), { easy: true });
+
+// 작업하는 동안 버튼을 잠가 두 번 저장되는 것을 막습니다.
+async function busy(button, work, showError = m => toast(m, true)) {
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  try { return await work(); }
+  catch (e) { console.error(e); showError(easyError(e)); }
+  finally { if (button) button.disabled = false; }
+}
+
+// DB 요청 결과 확인
+async function run(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+// 수정·삭제가 실제로 반영됐는지 확인
+async function runChange(query) {
+  const rows = await run(query.select('id'));
+  if (!rows.length) throw easy('바뀐 내용이 없습니다. 이미 삭제됐거나 권한이 없는 자료입니다.');
+}
+// 1,000건이 넘어도 빠짐없이 모두 가져오기
+async function fetchAll(makeQuery) {
+  const all = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = await run(makeQuery().range(from, from + 999));
+    all.push(...rows);
+    if (rows.length < 1000) return all;
+  }
+}
+
+// 작은 창 띄우기. form = true이면 Esc 키로 실수로 닫히지 않게 합니다.
+function openDialog(title, body, { wide = false, form = false } = {}) {
+  const d = h('dialog', { class: wide ? 'wide' : '', 'aria-label': title },
+    h('div', { class: 'dhead' }, h('h3', null, title), btn('닫기', () => d.close(), 'small')),
+    h('div', { class: 'dbody' }, body));
+  d.addEventListener('close', () => d.remove());
+  if (form) d.addEventListener('cancel', e => e.preventDefault());
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+function askConfirm(title, message, okText) {
+  return new Promise(resolve => {
+    let ok = false;
+    const d = openDialog(title, [
+      h('p', { style: 'white-space:pre-line' }, message),
+      h('div', { class: 'row' }, btn(okText, () => { ok = true; d.close(); }, 'danger'), btn('그만두기', () => d.close()))
+    ]);
+    d.addEventListener('close', () => resolve(ok));
+  });
+}
+
+async function copyText(text, doneMessage) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(doneMessage);
+  } catch {
+    // 자동 복사가 막힌 브라우저에서는 직접 복사할 수 있게 보여 줍니다.
+    const area = h('textarea', { rows: 12, readonly: true, value: text });
+    openDialog('직접 복사해 주세요', [h('p', null, '아래 내용을 모두 선택한 뒤 복사(Ctrl+C)해 주세요.'), area]);
+    area.focus(); area.select();
+  }
+}
+
+// 엑셀(CSV) 저장. 맨 앞의 표시(\uFEFF)가 한글 깨짐을 막아 줍니다.
+function saveCsv(name, rows) {
+  const cell = v => {
+    if (typeof v === 'number') return String(v);
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;   // 글자가 엑셀 수식으로 실행되는 것을 막습니다.
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const csv = '\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n');
+  saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), name + '.csv');
+}
+function saveFile(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name.replace(/[\\/:*?"<>|]/g, '_') });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// 점수별 표정 그림
+function face(score) {
+  const color = { 5: '#8fd19e', 4: '#c5e08c', 3: '#ffdf7a', 2: '#ffc08a', 1: '#f5a19a' }[score];
+  const mouth = { 5: 'M28 58 Q50 88 72 58 Z', 4: 'M31 62 Q50 77 69 62', 3: 'M33 67 H67', 2: 'M32 72 Q50 58 68 72', 1: 'M29 76 Q50 50 71 76' }[score];
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 100 100');
+  s.setAttribute('aria-hidden', 'true');
+  const add = (tag, attrs) => {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    s.append(n);
+  };
+  add('circle', { cx: 50, cy: 50, r: 46, fill: color, stroke: '#26383c', 'stroke-width': 3 });
+  add('circle', { cx: 35, cy: 40, r: 5.5, fill: '#26383c' });
+  add('circle', { cx: 65, cy: 40, r: 5.5, fill: '#26383c' });
+  add('path', { d: mouth, fill: score === 5 ? '#26383c' : 'none', stroke: '#26383c', 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  return s;
+}
+function scoreButtons(value, onpick) {
+  const box = h('div', { class: 'scores', role: 'group', 'aria-label': '점수 선택' });
+  for (const n of [5, 4, 3, 2, 1]) {
+    box.append(h('button', {
+      type: 'button', class: 'score', 'aria-pressed': String(value === n),
+      onclick: e => {
+        const on = onpick(n);
+        for (const b of box.children) b.setAttribute('aria-pressed', String(on && b === e.currentTarget));
+      }
+    }, face(n), h('b', null, n + '점'), h('span', null, SCORE_LABELS[n])));
+  }
+  return box;
+}
+
+/* ============================================================
+   2. 시작: 연결 정보 확인 후 화면 고르기
+   ============================================================ */
+function notice(title, message, action) {
+  app.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'box stack' }, h('h1', null, title), h('p', { style: 'white-space:pre-line' }, message), action)));
+}
+
+function checkConfig() {
+  const url = SUPABASE_URL.trim(), key = SUPABASE_ANON_KEY.trim();
+  if (!url || !key) return ['연결 정보를 넣어 주세요', '이 파일(index.html)을 메모장으로 열어 맨 위의 SUPABASE_URL과 SUPABASE_ANON_KEY 따옴표 안에 값을 붙여 넣고 저장한 뒤 새로고침해 주세요.'];
+  let role = '';
+  try { role = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role; } catch { /* 새 방식 열쇠 */ }
+  if (key.startsWith('sb_secret_') || role === 'service_role') return ['비밀 키는 사용할 수 없습니다', '관리자 비밀 키(service_role)가 들어 있습니다. 지금 바로 지우고 공개 열쇠(anon key)로 바꿔 주세요.\n이 파일을 이미 인터넷에 올렸다면 Supabase에서 비밀 키도 새로 발급해야 합니다.'];
+  let host = '';
+  try { host = new URL(url).hostname; } catch { /* 아래에서 안내 */ }
+  if (!host || host === 'supabase.com' || host === 'app.supabase.com') return ['Supabase 주소를 확인해 주세요', '주소는 https://영문숫자.supabase.co 모양이어야 합니다. 관리 화면의 주소가 아니라 프로젝트 URL을 넣어 주세요.'];
+  return null;
+}
+
+async function start() {
+  if (isSurveyMode) document.title = '설문 응답 | 홍성군노인종합복지관';
+  const problem = checkConfig();
+  if (problem) return notice(...problem);
+  if (!window.supabase) return notice('연결 도구를 불러오지 못했습니다', '인터넷 연결을 확인하고 새로고침해 주세요. 기관 인터넷이 cdn.jsdelivr.net을 막고 있을 수도 있습니다.', btn('새로고침', () => location.reload(), 'primary'));
+
+  const base = new URL(SUPABASE_URL.trim()).origin;
+  // 어르신 설문 화면은 직원 로그인 정보를 전혀 쓰지 않습니다.
+  db = window.supabase.createClient(base, SUPABASE_ANON_KEY.trim(), {
+    auth: isSurveyMode
+      ? { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'hs-elder' }
+      : { storageKey: 'hs-portal' }
+  });
+  if (isSurveyMode) return elderSurvey();
+
+  db.auth.onAuthStateChange(event => { if (event === 'SIGNED_OUT') setTimeout(() => loginView(), 0); });
+  const { data } = await db.auth.getSession();
+  if (data.session) await enterPortal(data.session.user);
+  else loginView();
+}
+
+/* ============================================================
+   3. 직원 로그인
+   ============================================================ */
+function loginView(message = '') {
+  document.querySelectorAll('dialog').forEach(d => d.remove());
+  const email = h('input', { type: 'email', autocomplete: 'username', required: true });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const err = h('p', { class: 'error', role: 'alert' }, message);
+  const go = h('button', { class: 'primary' }, '로그인');
+  app.replaceChildren(h('div', { class: 'center' },
+    h('form', {
+      class: 'box stack',
+      onsubmit: e => {
+        e.preventDefault();
+        err.textContent = '';
+        busy(go, async () => {
+          const { data, error } = await db.auth.signInWithPassword({ email: email.value.trim(), password: pw.value });
+          if (error) throw error;
+          await enterPortal(data.user);
+        }, m => { err.textContent = m; });
+      }
+    },
+    h('h1', null, '홍성군노인종합복지관 공용 업무 포털'),
+    h('p', { class: 'sub' }, '직원 계정으로 로그인해 주세요. 계정이 없으면 관리자에게 요청하세요.'),
+    field('이메일', email), field('비밀번호', pw), err, go)));
+  email.focus();
+}
+
+// 로그인한 계정이 직원 명단에 있는지 확인한 뒤에만 업무 화면을 엽니다.
+async function enterPortal(user) {
+  try {
+    const rows = await run(db.from('staff_members').select('user_id').eq('user_id', user.id));
+    if (rows.length) return portalView(user);
+    await db.auth.signOut({ scope: 'local' });
+    setTimeout(() => loginView('직원 명단에 등록되지 않은 계정입니다. 관리자에게 문의해 주세요.'), 50);
+  } catch (e) {
+    console.error(e);
+    notice('업무 화면을 열지 못했습니다', easyError(e), h('div', { class: 'row' },
+      btn('다시 시도', () => location.reload(), 'primary'),
+      btn('로그아웃', () => db.auth.signOut({ scope: 'local' }))));
+  }
+}
+
+/* ============================================================
+   4. 업무 포털 틀 (제목·메뉴)
+   ============================================================ */
+function portalView(user) {
+  const pages = [
+    { id: 'survey', name: '만족도·욕구조사', view: surveyPage() },
+    { id: 'reserve', name: '행사·공간·차량 예약', view: reservePage() },
+    { id: 'report', name: '월간 운영 실적', view: reportPage() }
+  ];
+  const menu = h('nav', { class: 'menu', 'aria-label': '업무 메뉴' });
+  const show = id => {
+    pages.forEach((p, i) => {
+      const on = p.id === id;
+      p.view.el.hidden = !on;
+      if (on) { menu.children[i].setAttribute('aria-current', 'page'); p.view.load(); }
+      else menu.children[i].removeAttribute('aria-current');
+    });
+    history.replaceState(null, '', '#' + id);
+  };
+  menu.append(...pages.map(p => btn(p.name, () => show(p.id))));
+  app.replaceChildren(
+    h('header', { class: 'top' }, h('div', { class: 'in' },
+      h('div', { class: 'head' },
+        h('h1', null, '홍성군노인종합복지관 공용 업무 포털'),
+        h('div', { class: 'who' }, h('span', { class: 'email' }, user.email),
+          btn('로그아웃', e => busy(e.currentTarget, () => db.auth.signOut({ scope: 'local' })), 'small'))),
+      menu)),
+    h('main', { class: 'page' }, pages.map(p => p.view.el)));
+  const wanted = location.hash.slice(1);
+  show(pages.some(p => p.id === wanted) ? wanted : 'survey');
+}
+
+// 목록을 불러오고, 실패하면 다시 시도 버튼을 보여 줍니다.
+// 조건을 빨리 바꿔도 마지막에 고른 조건의 결과만 화면에 남습니다.
+function loader(box, work) {
+  let turn = 0;
+  return async function load() {
+    const mine = ++turn;
+    if (!box.childElementCount) box.replaceChildren(h('p', { class: 'empty' }, '불러오는 중입니다.'));
+    try {
+      const draw = await work();
+      if (mine === turn) draw();
+    } catch (e) {
+      console.error(e);
+      if (mine === turn) box.replaceChildren(h('div', { class: 'empty stack' }, h('p', { class: 'error' }, easyError(e)), h('div', null, btn('다시 불러오기', load))));
+    }
+  };
+}
+
+/* ============================================================
+   5. 만족도·욕구조사
+   ============================================================ */
+const surveyLink = id => `${location.origin === 'null' ? 'file://' : location.origin}${location.pathname}?mode=survey&id=${id}`;
+const isLocalFile = () => location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+const LOCAL_WARNING = '지금은 내 컴퓨터에서 연 상태라 이 주소는 어르신 휴대폰에서 열리지 않습니다. index.html을 인터넷에 올린 뒤 그 주소로 들어와서 다시 만들어 주세요.';
+
+function surveyPage() {
+  const list = h('div', { class: 'surveys' });
+  const el = h('section', null,
+    h('div', { class: 'between' }, h('h2', null, '만족도·욕구조사'), btn('새 설문 만들기', () => editSurvey(null, load), 'primary')),
+    list);
+
+  const load = loader(list, async () => {
+    const rows = await fetchAll(() => db.from('surveys').select('*, survey_responses(count)').order('created_at', { ascending: false }).order('id'));
+    return () => list.replaceChildren(...(rows.length ? rows.map(surveyCard)
+      : [h('p', { class: 'empty' }, '아직 만든 설문이 없습니다. ‘새 설문 만들기’를 눌러 시작하세요.')]));
+  });
+
+  function surveyCard(s) {
+    const count = s.survey_responses?.[0]?.count ?? 0;
+    return h('article', { class: 'survey' },
+      h('div', { class: 'between' },
+        h('div', null,
+          h('h3', null, s.project_name),
+          h('p', { class: 'sub' }, `${s.department} · 질문 ${s.questions.length}개 · 응답 ${won(count)}건 · ${dotDate(kstDate(s.created_at))} 등록`)),
+        h('span', { class: 'tag' + (s.is_active ? ' on' : '') }, s.is_active ? '진행 중' : '마감')),
+      h('div', { class: 'row' },
+        btn('어르신용 주소 복사', () => {
+          copyText(surveyLink(s.id), !s.is_active ? '주소를 복사했습니다. 마감된 설문이라 지금은 응답할 수 없습니다.' : '어르신용 주소를 복사했습니다.');
+          if (isLocalFile()) setTimeout(() => toast(LOCAL_WARNING, true), 300);
+        }),
+        btn('QR코드 띄우기', () => showQr(s)),
+        btn('대리 입력 모드', () => proxyMode(s, load)),
+        btn('결과 보기', e => busy(e.currentTarget, () => showResults(s)), 'primary')),
+      h('div', { class: 'row' },
+        btn('설문 수정', e => busy(e.currentTarget, async () => {
+          const r = await run(db.from('survey_responses').select('id').eq('survey_id', s.id).limit(1));
+          editSurvey(s, load, r.length > 0);
+        }), 'small'),
+        btn(s.is_active ? '응답 마감하기' : '다시 진행하기', e => busy(e.currentTarget, async () => {
+          await runChange(db.from('surveys').update({ is_active: !s.is_active }).eq('id', s.id));
+          toast(s.is_active ? '설문을 마감했습니다.' : '설문을 다시 진행합니다.');
+          await load();
+        }), 'small'),
+        btn('설문 삭제', async e => {
+          const b = e.currentTarget;
+          if (!await askConfirm('설문을 삭제할까요?', `‘${s.project_name}’ 설문과 지금까지 받은 응답이 모두 삭제됩니다.\n삭제하면 되돌릴 수 없습니다. 결과가 필요하면 먼저 엑셀로 저장해 주세요.`, '모두 삭제')) return;
+          busy(b, async () => { await runChange(db.from('surveys').delete().eq('id', s.id)); toast('설문을 삭제했습니다.'); await load(); });
+        }, 'small danger')));
+  }
+  return { el, load };
+}
+
+// 설문 만들기·수정
+// 응답이 이미 있으면 질문의 추가·삭제·순서 변경을 잠가 기존 결과가 어긋나지 않게 합니다.
+function editSurvey(s, reload, hasResponses = false) {
+  const name = h('input', { required: true, maxlength: 100, value: s?.project_name || '' });
+  const dept = select([['', '선택해 주세요'], ...DEPARTMENTS], s?.department || '', { required: true });
+  const active = h('input', { type: 'checkbox' });
+  active.checked = s ? s.is_active : true;
+  let qs = s ? structuredClone(s.questions) : [{ id: 'q1', type: 'scale5', text: '' }];
+  const box = h('div', { class: 'stack' });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const save = h('button', { class: 'primary' }, s ? '수정 내용 저장' : '설문 저장');
+
+  function draw(focusIndex) {
+    box.replaceChildren(...qs.map((q, i) => {
+      const move = d => { [qs[i], qs[i + d]] = [qs[i + d], qs[i]]; draw(i + d); };
+      return h('div', { class: 'qrow' },
+        h('div', { class: 'between' },
+          h('b', null, `질문 ${i + 1} · ${q.type === 'scale5' ? '5점 점수' : '주관식'}`),
+          !hasResponses && h('div', { class: 'row' },
+            btn('위로', () => move(-1), 'small', { disabled: i === 0 }),
+            btn('아래로', () => move(1), 'small', { disabled: i === qs.length - 1 }),
+            btn('빼기', () => { qs.splice(i, 1); draw(); }, 'small danger'))),
+        h('input', {
+          required: true, maxlength: 300, value: q.text, 'aria-label': `질문 ${i + 1} 내용`,
+          placeholder: q.type === 'scale5' ? '예: 프로그램 내용이 만족스러웠다.' : '예: 바라는 점을 자유롭게 적어 주세요.',
+          oninput: e => { q.text = e.target.value; }
+        }));
+    }));
+    if (focusIndex != null) box.children[focusIndex]?.querySelector('input').focus();
+  }
+  const add = type => {
+    const next = Math.max(0, ...qs.map(q => +(/^q(\d+)$/.exec(q.id)?.[1] || 0))) + 1;
+    qs.push({ id: 'q' + next, type, text: '' });
+    draw(qs.length - 1);
+  };
+  draw();
+
+  const d = openDialog(s ? '설문 수정' : '새 설문 만들기', h('form', {
+    class: 'stack',
+    onsubmit: e => {
+      e.preventDefault();
+      err.textContent = '';
+      busy(save, async () => {
+        if (!name.value.trim()) throw easy('사업명을 입력해 주세요.');
+        if (!qs.length) throw easy('질문을 1개 이상 추가해 주세요.');
+        if (qs.some(q => !q.text.trim())) throw easy('비어 있는 질문이 있습니다.');
+        const row = {
+          project_name: name.value.trim(), department: dept.value, is_active: active.checked,
+          questions: qs.map(q => ({ id: q.id, type: q.type, text: q.text.trim() }))
+        };
+        if (s) await runChange(db.from('surveys').update(row).eq('id', s.id));
+        else await run(db.from('surveys').insert(row));
+        d.close();
+        toast(s ? '설문을 수정했습니다.' : '새 설문을 저장했습니다.');
+        await reload();
+      }, m => { err.textContent = m; });
+    }
+  },
+  h('div', { class: 'grid' }, field('사업명', name), field('담당부서', dept)),
+  h('p', { class: 'sub' }, `5점 질문은 ‘${SCORE_LABELS[5]}(5점)’부터 ‘${SCORE_LABELS[1]}(1점)’까지로 답합니다. 질문을 “~에 만족한다”, “~이 필요하다”처럼 쓰면 자연스럽습니다.`),
+  hasResponses && h('p', { class: 'sub' }, '이미 응답이 있어 질문 문구만 고칠 수 있습니다. 뜻이 달라지게 고치면 앞서 받은 응답과 맞지 않으니 오타 정도만 고쳐 주세요.'),
+  box,
+  !hasResponses && h('div', { class: 'row' }, btn('+ 5점 점수 질문', () => add('scale5')), btn('+ 주관식 질문', () => add('text'))),
+  h('label', { class: 'check' }, active, '진행 중으로 두고 응답 받기'),
+  err, h('div', null, save)), { wide: true, form: true });
+}
+
+function showQr(s) {
+  if (typeof qrcode !== 'function') return toast('QR코드 도구를 불러오지 못했습니다. 새로고침해 주세요.', true);
+  const link = surveyLink(s.id), qr = qrcode(0, 'M');
+  qr.addData(link); qr.make();
+  const n = qr.getModuleCount(), size = 12, edge = 4;
+  const c = h('canvas', { id: 'qr', width: (n + edge * 2) * size, height: (n + edge * 2) * size, role: 'img', 'aria-label': s.project_name + ' 설문 QR코드' });
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) g.fillRect((x + edge) * size, (y + edge) * size, size, size);
+  openDialog('설문 QR코드', [
+    h('h2', { style: 'text-align:center' }, s.project_name),
+    !s.is_active && h('p', { class: 'error' }, '마감된 설문입니다. 다시 진행해야 응답할 수 있습니다.'),
+    isLocalFile() && h('p', { class: 'error' }, LOCAL_WARNING),
+    c,
+    h('p', { class: 'sub', style: 'text-align:center' }, '휴대폰 카메라로 비추면 설문이 열립니다.'),
+    h('div', { class: 'row', style: 'justify-content:center' },
+      btn('주소 복사', () => copyText(link, '어르신용 주소를 복사했습니다.')),
+      btn('QR코드 그림 저장', () => c.toBlob(b => saveFile(b, s.project_name + '_QR코드.png'))))
+  ]);
+}
+
+// 대리 입력 모드: 종이 설문지를 보고 직원이 대신 입력합니다.
+function proxyMode(s, reload) {
+  const portal = [...app.children];
+  let answers = {}, saved = 0;
+  const count = h('span', null, '이번에 저장한 응답 0건');
+  const body = h('div', { class: 'stack' });
+  const save = btn('이 응답 저장하고 다음 장으로', () => busy(save, async () => {
+    const clean = cleanAnswers(s.questions, answers);
+    if (!Object.keys(clean).length) throw easy('입력한 답이 없습니다.');
+    await run(db.from('survey_responses').insert({ survey_id: s.id, answers: clean, is_proxy: true }));
+    count.textContent = `이번에 저장한 응답 ${++saved}건`;
+    answers = {};
+    draw();
+    scrollTo(0, 0);
+    toast('저장했습니다. 다음 설문지를 입력해 주세요.');
+  }), 'primary');
+  function draw() {
+    body.replaceChildren(...s.questions.map((q, i) => h('div', { class: 'panel stack' },
+      h('h3', null, `${i + 1}. ${q.text}`),
+      q.type === 'scale5'
+        ? scoreButtons(null, n => {   // 같은 점수를 한 번 더 누르면 선택이 취소됩니다.
+            if (answers[q.id] === n) { delete answers[q.id]; return false; }
+            answers[q.id] = n; return true;
+          })
+        : h('textarea', { maxlength: 2000, 'aria-label': q.text, oninput: e => { answers[q.id] = e.target.value; } }))));
+  }
+  draw();
+  const leave = async () => {
+    if (Object.keys(cleanAnswers(s.questions, answers)).length && !await askConfirm('저장하지 않은 답이 있습니다', '지금 입력 중인 설문지 1장은 저장되지 않습니다.', '저장하지 않고 나가기')) return;
+    app.replaceChildren(...portal);
+    reload();
+    scrollTo(0, 0);
+  };
+  app.replaceChildren(
+    h('div', { class: 'proxybar' }, h('div', { class: 'in between' },
+      h('div', null, h('b', null, '대리 입력 모드'), ' · ', count), btn('대리 입력 마치기', leave, 'small'))),
+    h('main', { class: 'proxy' }, h('h2', null, s.project_name),
+      h('p', { class: 'sub' }, '종이 설문지에 표시된 대로 눌러 주세요. 답하지 않은 질문은 비워 두면 됩니다.'
+        + (s.is_active ? '' : ' 마감된 설문이지만 직원의 대리 입력은 저장됩니다.')),
+      body, h('div', null, save)));
+  scrollTo(0, 0);
+}
+
+// 질문에 맞는 답만 골라 저장합니다. 빈 답은 뺍니다.
+function cleanAnswers(questions, answers) {
+  const out = {};
+  for (const q of questions) {
+    const a = validAnswer(q, answers);
+    if (a != null) out[q.id] = a;
+  }
+  return out;
+}
+function validAnswer(q, answers) {
+  const a = answers?.[q.id];
+  if (q.type === 'scale5') return Number.isInteger(a) && a >= 1 && a <= 5 ? a : null;
+  return typeof a === 'string' && a.trim() ? a.trim() : null;
+}
+
+// 결과 계산
+function summarize(s, responses) {
+  return s.questions.map(q => {
+    const values = responses.map(r => validAnswer(q, r.answers)).filter(v => v != null);
+    if (q.type === 'text') return { q, values, n: values.length };
+    const counts = {};
+    for (const n of [5, 4, 3, 2, 1]) counts[n] = values.filter(v => v === n).length;
+    return { q, n: values.length, counts, avg: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null };
+  });
+}
+const percent = (a, n) => (n ? a / n * 100 : 0).toFixed(1) + '%';
+
+async function showResults(s) {
+  const responses = await fetchAll(() => db.from('survey_responses').select('*').eq('survey_id', s.id).order('submitted_at').order('id'));
+  const stats = summarize(s, responses);
+  const proxy = responses.filter(r => r.is_proxy).length;
+  const head = `총 응답 ${won(responses.length)}건 (직접 응답 ${won(responses.length - proxy)}건, 직원 대리 입력 ${won(proxy)}건)`;
+  const period = responses.length ? `${dotDate(kstDate(responses[0].submitted_at))} ~ ${dotDate(kstDate(responses.at(-1).submitted_at))}` : '';
+
+  const summaryText = () => {
+    const lines = [`□ ${s.project_name} 만족도·욕구조사 결과`, ` ○ 담당부서: ${s.department}`, ` ○ 응답 기간: ${period}`, ` ○ 응답 현황: ${head}`];
+    const scales = stats.filter(x => x.q.type === 'scale5' && x.n);
+    if (scales.length) {
+      const all = scales.flatMap(x => Object.entries(x.counts)).reduce((a, [k, c]) => [a[0] + k * c, a[1] + c], [0, 0]);
+      lines.push(` ○ 5점 질문 전체 평균: ${(all[0] / all[1]).toFixed(2)}점 (5점 만점)`);
+    }
+    lines.push(' ○ 질문별 결과');
+    stats.forEach((x, i) => {
+      if (x.q.type === 'scale5') {
+        lines.push(`  ${i + 1}. ${x.q.text}`);
+        lines.push(x.n ? `   - 평균 ${x.avg.toFixed(2)}점, 응답 ${won(x.n)}건, 긍정 응답(4~5점) ${percent(x.counts[5] + x.counts[4], x.n)}` : '   - 응답 없음');
+        if (x.n) lines.push('   - ' + [5, 4, 3, 2, 1].map(n => `${SCORE_LABELS[n]} ${won(x.counts[n])}건(${percent(x.counts[n], x.n)})`).join(', '));
+      } else {
+        lines.push(`  ${i + 1}. ${x.q.text} (주관식 응답 ${won(x.n)}건${x.n > 5 ? ' 중 최근 5건' : ''})`);
+        lines.push(...(x.n ? x.values.slice(-5).reverse().map(v => '   - ' + v.replace(/\s+/g, ' ')) : ['   - 응답 없음']));
+      }
+    });
+    return lines.join('\r\n');
+  };
+  const csv = () => saveCsv(`${s.project_name}_설문결과_${today()}`, [
+    ['번호', '제출일시', '입력 방법', ...s.questions.map((q, i) => `${i + 1}. ${q.text}`)],
+    ...responses.map((r, i) => [i + 1, kstDate(r.submitted_at) + ' ' + kstTime(r.submitted_at), r.is_proxy ? '직원 대리 입력' : '직접 응답', ...s.questions.map(q => validAnswer(q, r.answers) ?? '')])
+  ]);
+
+  openDialog('설문 결과', [
+    h('div', null, h('h2', null, s.project_name), h('p', null, head), period && h('p', { class: 'sub' }, '응답 기간 ' + period)),
+    responses.length ? h('div', { class: 'row' },
+      btn('요약 문구 복사', () => copyText(summaryText(), '요약 문구를 복사했습니다. 한글 문서에 붙여 넣으세요.'), 'primary'),
+      btn('엑셀(CSV) 파일 저장', csv)) : h('p', { class: 'empty' }, '아직 받은 응답이 없습니다.'),
+    responses.length ? stats.map((x, i) => h('section', { class: 'result' },
+      h('h3', null, `${i + 1}. ${x.q.text}`),
+      x.q.type === 'scale5' ? [
+        h('p', null, h('span', { class: 'avg num' }, x.n ? `평균 ${x.avg.toFixed(2)}점` : '평균 없음'), h('span', { class: 'sub' }, ` / 5점 · 응답 ${won(x.n)}건`)),
+        [5, 4, 3, 2, 1].map(n => h('div', { class: 'bar' },
+          h('span', null, `${n}점 ${SCORE_LABELS[n]}`),
+          h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${x.n ? x.counts[n] / x.n * 100 : 0}%` })),
+          h('span', { class: 'val num' }, `${won(x.counts[n])}건 ${percent(x.counts[n], x.n)}`)))
+      ] : [
+        h('p', { class: 'sub' }, `응답 ${won(x.n)}건 (최근 순)`),
+        x.n > 0 && h('ul', { class: 'opinions', tabindex: 0 }, [...x.values].reverse().map(v => h('li', null, v)))
+      ])) : null
+  ], { wide: true });
+}
+
+/* ============================================================
+   6. 어르신 응답 화면 (로그인·메뉴 없음)
+   ============================================================ */
+async function elderSurvey() {
+  const id = params.get('id') || '';
+  const screen = h('main', { class: 'elder' });
+  app.replaceChildren(screen);
+  const message = (title, text, score, action) => screen.replaceChildren(h('div', { class: 'done', role: 'status' },
+    face(score), h('h1', { style: 'margin:0' }, title), h('p', null, text), action));
+
+  message('설문을 불러오고 있어요', '잠시만 기다려 주세요.', 4);
+  let s;
+  try {
+    if (UUID.test(id)) s = (await run(db.from('surveys').select('id, project_name, questions').eq('id', id).eq('is_active', true)))[0];
+  } catch (e) {
+    console.error(e);
+    return message('연결이 잘 되지 않아요', '인터넷 연결을 확인하고 아래 단추를 눌러 주세요.', 3, btn('다시 열기', () => location.reload(), 'primary', { style: 'min-height:76px;padding:0 40px;font-size:30px' }));
+  }
+  if (!s) return message('지금은 응답할 수 없는 설문이에요', '설문이 끝났거나 주소가 잘못되었어요. 복지관 직원에게 물어봐 주세요.', 3);
+
+  const qs = s.questions, answers = {};
+  let i = 0;
+  function draw() {
+    const q = qs[i], last = i === qs.length - 1;
+    const err = h('p', { class: 'error', role: 'alert' });
+    const title = h('h1', { tabindex: -1 }, q.text);
+    const next = btn(last ? '제출하기' : '다음', () => {
+      err.textContent = '';
+      if (q.type === 'scale5' && validAnswer(q, answers) == null) { err.textContent = '점수를 하나 골라 눌러 주세요.'; err.scrollIntoView({ block: 'center' }); return; }
+      if (!last) { i++; draw(); return; }
+      busy(next, async () => {
+        const clean = cleanAnswers(qs, answers);
+        if (!Object.keys(clean).length) throw easy('답을 한 가지 이상 적어 주세요.');
+        // 어르신은 응답을 다시 읽을 권한이 없으므로 저장만 하고 결과를 되받지 않습니다.
+        const { error } = await db.from('survey_responses').insert({ survey_id: s.id, answers: clean, is_proxy: false });
+        if (error?.code === '42501') return message('설문이 끝났어요', '답을 적으시는 동안 설문이 마감되어 저장되지 않았어요.', 3);
+        if (error) throw error;
+        message('고맙습니다!', '소중한 의견이 잘 전달되었어요. 이제 화면을 닫으셔도 됩니다.', 5);
+      }, m => { err.textContent = m; err.scrollIntoView({ block: 'center' }); });
+    }, 'primary');
+    screen.replaceChildren(
+      h('p', { class: 'name' }, s.project_name),
+      h('div', { class: 'prog', 'aria-hidden': 'true' }, h('div', { style: `width:${(i + 1) / qs.length * 100}%` })),
+      h('p', { class: 'name' }, `질문 ${qs.length}개 중 ${i + 1}번째`),
+      h('div', { class: 'body' }, title,
+        q.type === 'scale5'
+          ? scoreButtons(answers[q.id], n => { answers[q.id] = n; err.textContent = ''; return true; })
+          : h('textarea', { maxlength: 2000, value: answers[q.id] || '', 'aria-label': q.text, placeholder: '여기에 적어 주세요. 없으면 비워 두셔도 돼요.', oninput: e => { answers[q.id] = e.target.value; } }),
+        err),
+      h('div', { class: 'nav' + (i ? '' : ' one') }, i > 0 && btn('이전', () => { i--; draw(); }), next));
+    scrollTo(0, 0);
+    if (i) title.focus({ preventScroll: true });
+  }
+  draw();
+}
+
+/* ============================================================
+   7. 행사·공간·차량 예약
+   ============================================================ */
+const timeRange = r => {
+  const a = kstDate(r.starts_at), b = kstDate(r.ends_at);
+  return a === b ? `${kstTime(r.starts_at)} ~ ${kstTime(r.ends_at)}`
+    : `${dayName(a)} ${kstTime(r.starts_at)} ~ ${dayName(b)} ${kstTime(r.ends_at)}`;
+};
+
+function reservePage() {
+  let week = monday(today());
+  const now = h('div', { class: 'panel' });
+  const list = h('div', null);
+  const title = h('h3', null);
+  const showOff = h('input', { type: 'checkbox', onchange: () => load() });
+  const jump = h('input', { type: 'date', 'aria-label': '날짜로 찾아가기', style: 'width:auto', onchange: () => { if (jump.value) go(monday(jump.value)); } });
+  const go = w => { week = w; jump.value = ''; load(); };
+  const el = h('section', null,
+    h('div', { class: 'between' }, h('h2', null, '오늘·이번 주 예약 현황'), btn('예약 등록', () => editReservation(null, load), 'primary')),
+    now,
+    h('div', { class: 'panel stack' },
+      h('div', { class: 'between' }, title,
+        h('div', { class: 'row' }, btn('이전 주', () => go(addDays(week, -7)), 'small'), btn('이번 주', () => go(monday(today())), 'small'), btn('다음 주', () => go(addDays(week, 7)), 'small'), jump)),
+      h('label', { class: 'check' }, showOff, '취소된 예약도 보기'),
+      list));
+
+  const between = (from, to) => fetchAll(() => db.from('reservations').select('*')
+    .lt('starts_at', toStamp(to, '00:00')).gt('ends_at', toStamp(from, '00:00')).order('starts_at').order('id'));
+  const onDay = (rows, d) => rows.filter(r => Date.parse(r.starts_at) < Date.parse(toStamp(addDays(d, 1), '00:00')) && Date.parse(r.ends_at) > Date.parse(toStamp(d, '00:00')));
+
+  const load = loader(list, async () => {
+    const w = week, t = today();
+    const [a, b] = await Promise.all([between(t, addDays(t, 1)), between(w, addDays(w, 7))]);
+    return () => {
+      const live = a.filter(r => r.status === '예약');
+      now.replaceChildren(h('h3', null, `오늘 ${dayName(t)}`), h('div', { class: 'now' }, PLACES.map(g => h('div', null,
+        h('h4', null, g.group),
+        g.items.map(p => {
+          const rs = live.filter(r => r.resource === p.value);
+          return h('div', { class: 'res' }, h('span', null, p.label),
+            rs.length ? h('div', { class: 'busy' }, rs.map(r => h('div', null, `${timeRange(r)} ${r.department}`))) : h('span', { class: 'free' }, '예약 없음'));
+        })))));
+      const isThis = w === monday(t);
+      title.textContent = `${isThis ? '이번 주' : '선택한 주'} · ${dayName(w)} ~ ${dayName(addDays(w, 6))}`;
+      const shown = b.filter(r => showOff.checked || r.status === '예약');
+      list.replaceChildren(...Array.from({ length: 7 }, (_, i) => {
+        const d = addDays(w, i), rs = onDay(shown, d);
+        return h('div', { class: 'day' + (d === t ? ' today' : '') },
+          h('div', { class: 'date' }, h('span', null, dayName(d))),
+          rs.length ? h('div', { class: 'slots' }, rs.map(slot)) : h('p', { class: 'sub' }, '예약 없음'));
+      }));
+    };
+  });
+
+  function slot(r) {
+    const off = r.status === '취소';
+    return h('article', { class: 'slot' + (off ? ' off' : '') },
+      h('div', { class: 'time num' }, timeRange(r)),
+      h('b', null, r.resource, off && ' (취소됨)'),
+      h('div', null, r.purpose),
+      h('div', { class: 'sub' }, `${r.department} · ${r.manager_name}`),
+      h('div', { class: 'row' }, off
+        ? btn('기록 삭제', async e => {
+            const b = e.currentTarget;
+            if (!await askConfirm('취소된 예약 기록을 삭제할까요?', '삭제하면 되돌릴 수 없습니다.', '기록 삭제')) return;
+            busy(b, async () => { await runChange(db.from('reservations').delete().eq('id', r.id).eq('status', '취소')); toast('기록을 삭제했습니다.'); await load(); });
+          }, 'small danger')
+        : [
+          btn('수정', () => confirmOwner(r, '예약 수정', '수정하기', async () => { editReservation(r, load); }), 'small'),
+          btn('예약 취소', () => confirmOwner(r, '예약 취소', '예약 취소하기', async () => {
+            await runChange(db.from('reservations').update({ status: '취소' }).eq('id', r.id));
+            toast('예약을 취소했습니다.');
+            await load();
+          }), 'small danger')
+        ]));
+  }
+  return { el, load };
+}
+
+// 다른 사람의 예약을 실수로 바꾸지 않도록 담당자 이름을 확인합니다.
+function confirmOwner(r, title, okText, work) {
+  const name = h('input', { required: true, autocomplete: 'off' });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const ok = h('button', { class: 'primary' }, okText);
+  const d = openDialog(title, h('form', {
+    class: 'stack',
+    onsubmit: e => {
+      e.preventDefault();
+      err.textContent = '';
+      const flat = v => v.replace(/\s/g, '');
+      if (flat(name.value) !== flat(r.manager_name)) { err.textContent = '예약에 적힌 담당자 이름과 다릅니다. 본인이 등록한 예약인지 확인해 주세요.'; return; }
+      busy(ok, async () => { await work(); d.close(); }, m => { err.textContent = m; });
+    }
+  },
+  h('p', null, h('b', null, r.resource), h('br'), `${dayName(kstDate(r.starts_at))} ${timeRange(r)}`, h('br'), r.purpose),
+  field('본인 확인: 담당자 이름을 입력해 주세요', name), err, h('div', null, ok)));
+  name.focus();
+}
+
+function editReservation(r, reload) {
+  const startDate = r ? kstDate(r.starts_at) : today();
+  const place = h('select', { required: true }, h('option', { value: '' }, '선택해 주세요'),
+    PLACES.map(g => h('optgroup', { label: g.group }, g.items.map(p => h('option', { value: p.value }, p.label)))));
+  if (r) {
+    if (![...place.options].some(o => o.value === r.resource)) place.append(h('option', { value: r.resource }, r.resource));
+    place.value = r.resource;
+  }
+  const dept = h('input', { required: true, maxlength: 50, list: 'depts', value: r?.department || '' });
+  const who = h('input', { required: true, maxlength: 50, value: r?.manager_name || '' });
+  const why = h('input', { required: true, maxlength: 200, value: r?.purpose || '' });
+  const d1 = h('input', { type: 'date', required: true, value: startDate });
+  const t1 = h('input', { type: 'time', required: true, value: r ? kstTime(r.starts_at) : '09:00' });
+  const d2 = h('input', { type: 'date', required: true, value: r ? kstDate(r.ends_at) : startDate });
+  const t2 = h('input', { type: 'time', required: true, value: r ? kstTime(r.ends_at) : '10:00' });
+  // 시작 날짜를 바꾸면 종료 날짜도 같은 간격으로 따라갑니다.
+  let before = startDate;
+  d1.addEventListener('change', () => {
+    if (!d1.value) return;
+    const gap = d2.value ? Math.round((Date.parse(d2.value) - Date.parse(before)) / DAY) : 0;
+    d2.value = addDays(d1.value, Math.max(0, gap));
+    before = d1.value;
+  });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const save = h('button', { class: 'primary' }, r ? '수정 내용 저장' : '예약 등록');
+
+  const d = openDialog(r ? '예약 수정' : '예약 등록', h('form', {
+    class: 'stack',
+    onsubmit: e => {
+      e.preventDefault();
+      err.textContent = '';
+      busy(save, async () => {
+        const row = {
+          resource: place.value, department: dept.value.trim(), manager_name: who.value.trim(), purpose: why.value.trim(),
+          starts_at: toStamp(d1.value, t1.value), ends_at: toStamp(d2.value, t2.value)
+        };
+        if (!row.department || !row.manager_name || !row.purpose) throw easy('부서, 담당자, 사용 목적을 모두 입력해 주세요.');
+        if (Date.parse(row.ends_at) <= Date.parse(row.starts_at)) throw easy('종료 시간은 시작 시간보다 늦어야 합니다.');
+        // 1차: 저장 전에 겹치는 예약을 찾습니다. (끝나는 시간과 시작 시간이 맞닿는 것은 괜찮습니다)
+        let q = db.from('reservations').select('starts_at, ends_at, department, manager_name').eq('resource', row.resource).eq('status', '예약')
+          .lt('starts_at', row.ends_at).gt('ends_at', row.starts_at);
+        if (r) q = q.neq('id', r.id);
+        const [hit] = await run(q.order('starts_at').limit(1));
+        if (hit) throw easy(`이미 예약된 시간입니다 (${dayName(kstDate(hit.starts_at))} ${timeRange(hit)}, ${hit.department} ${hit.manager_name})`);
+        // 2차: 동시에 눌러도 DB가 한 건만 받고, 나머지는 중복 오류(23P01)로 막습니다.
+        if (r) await runChange(db.from('reservations').update(row).eq('id', r.id).eq('status', '예약'));
+        else await run(db.from('reservations').insert(row));
+        d.close();
+        toast(r ? '예약을 수정했습니다.' : `${dayName(d1.value)} 예약을 등록했습니다.`);
+        await reload();
+      }, m => { err.textContent = m; });
+    }
+  },
+  h('datalist', { id: 'depts' }, DEPARTMENTS.map(x => h('option', { value: x }))),
+  h('div', { class: 'grid' },
+    field('공간·차량', place, 'full'),
+    field('시작 날짜', d1), field('시작 시간', t1), field('종료 날짜', d2), field('종료 시간', t2),
+    field('신청 부서', dept), field('담당자', who), field('사용 목적', why, 'full')),
+  err, h('div', null, save)), { form: true });
+}
+
+/* ============================================================
+   8. 월간 운영 실적
+   ============================================================ */
+const monthText = m => `${m.slice(0, 4)}년 ${+m.slice(5, 7)}월`;
+const yearList = () => { const y = +today().slice(0, 4); return Array.from({ length: 8 }, (_, i) => [String(y + 1 - i), `${y + 1 - i}년`]); };
+const monthList = Array.from({ length: 12 }, (_, i) => [pad(i + 1), `${i + 1}월`]);
+const SUMS = [['session_count', '총 진행 횟수', '회'], ['unique_participants', '총 실인원', '명'], ['total_participants', '총 연인원', '명'], ['budget_spent', '총 예산 집행액', '원']];
+const total = (rows, key) => rows.reduce((a, r) => a + Number(r[key]), 0);
+
+function reportPage() {
+  const t = today();
+  let rows = [], shownLabel = '';
+  const year = select(yearList(), t.slice(0, 4), { onchange: () => load() });
+  const month = select([['', '1년 전체'], ...monthList], t.slice(5, 7), { onchange: () => load() });
+  const dept = select([['', '전체 부서'], ...DEPARTMENTS], '', { onchange: () => load() });
+  const cards = h('div', { class: 'cards' });
+  const list = h('div', null);
+  const el = h('section', null,
+    h('div', { class: 'between' }, h('h2', null, '월간 운영 실적'), btn('실적 입력', () => editReport(null, load, year.value, month.value, dept.value), 'primary')),
+    h('div', { class: 'filters' }, field('연도', year), field('월', month), field('부서', dept)),
+    cards,
+    h('p', { class: 'sub' }, '총 실인원은 각 실적의 실인원을 그대로 더한 값이라, 여러 사업이나 여러 달에 참여한 분은 중복될 수 있습니다.'),
+    list,
+    h('div', { class: 'row' },
+      btn('전체 실적 엑셀(CSV) 저장', e => busy(e.currentTarget, exportAll)),
+      btn('보고서용 한 장 요약 복사', () => rows.length ? copyText(reportText(), '한 장 요약을 복사했습니다. 한글 문서에 붙여 넣으세요.') : toast('선택한 조건에 저장된 실적이 없습니다.', true))),
+    h('p', { class: 'sub' }, '엑셀 파일에는 위에서 고른 조건과 상관없이 저장된 모든 실적이 담깁니다. 한 장 요약은 지금 고른 조건으로 만듭니다.'));
+
+  const ordered = q => q.order('report_month', { ascending: false }).order('department').order('project_name').order('id');
+  const load = loader(list, async () => {
+    const y = year.value, m = month.value, dp = dept.value;
+    const got = await fetchAll(() => {
+      let q = db.from('monthly_reports').select('*');
+      q = m ? q.eq('report_month', `${y}-${m}-01`) : q.gte('report_month', `${y}-01-01`).lte('report_month', `${y}-12-01`);
+      if (dp) q = q.eq('department', dp);
+      return ordered(q);
+    });
+    return () => {
+      rows = got;
+      shownLabel = `${m ? monthText(`${y}-${m}`) : y + '년 전체'}, ${dp || '전체 부서'}`;
+      cards.replaceChildren(...SUMS.map(([k, name, unit]) => h('div', { class: 'card' }, h('span', { class: 'sub' }, name), h('b', { class: 'num' }, won(total(rows, k)) + unit))));
+      list.replaceChildren(rows.length ? table() : h('p', { class: 'empty' }, `${shownLabel} 조건에 저장된 실적이 없습니다.`));
+    };
+  });
+
+  function table() {
+    const heads = ['월', '부서', '사업명', '담당자', '진행 횟수', '실인원', '연인원', '예산 집행액', '한 줄 요약', '관리'];
+    const isNum = i => i >= 4 && i <= 7;
+    return h('div', { class: 'tablewrap' }, h('table', null,
+      h('thead', null, h('tr', null, heads.map((x, i) => h('th', { class: isNum(i) ? 'r' : '', scope: 'col' }, x)))),
+      h('tbody', null, rows.map(r => h('tr', null, [
+        r.report_month.slice(0, 7).replace('-', '.'), r.department, r.project_name, r.manager_name,
+        won(r.session_count) + '회', won(r.unique_participants) + '명', won(r.total_participants) + '명', won(r.budget_spent) + '원', r.summary || '-',
+        h('div', { class: 'row' },
+          btn('수정', () => editReport(r, load), 'small'),
+          btn('삭제', async e => {
+            const b = e.currentTarget;
+            if (!await askConfirm('실적을 삭제할까요?', `${monthText(r.report_month)} ${r.department} ‘${r.project_name}’ 실적이 삭제됩니다.\n삭제하면 되돌릴 수 없습니다.`, '실적 삭제')) return;
+            busy(b, async () => { await runChange(db.from('monthly_reports').delete().eq('id', r.id)); toast('실적을 삭제했습니다.'); await load(); });
+          }, 'small danger'))
+      ].map((c, i) => h('td', { 'data-label': heads[i], class: isNum(i) ? 'r num' : '' }, typeof c === 'string' ? h('span', null, c) : c)))))));
+  }
+
+  async function exportAll() {
+    const all = await fetchAll(() => ordered(db.from('monthly_reports').select('*')));
+    if (!all.length) throw easy('저장된 실적이 없습니다.');
+    saveCsv(`월간운영실적_전체_${today()}`, [
+      ['해당 월', '담당부서', '사업명', '담당자', '진행 횟수', '실인원', '연인원', '예산 집행액(원)', '한 줄 요약', '등록일', '수정일'],
+      ...all.map(r => [r.report_month.slice(0, 7), r.department, r.project_name, r.manager_name, r.session_count, r.unique_participants, r.total_participants, Number(r.budget_spent), r.summary || '', kstDate(r.created_at), kstDate(r.updated_at)])
+    ]);
+    toast(`전체 실적 ${won(all.length)}건을 저장했습니다.`);
+  }
+
+  // 부서별로 최대 5개 사업까지만 적어 한 장 분량을 지킵니다.
+  function reportText() {
+    const nums = rs => `${won(total(rs, 'session_count'))}회, 실인원 ${won(total(rs, 'unique_participants'))}명, 연인원 ${won(total(rs, 'total_participants'))}명, 집행액 ${won(total(rs, 'budget_spent'))}원`;
+    const lines = ['□ 홍성군노인종합복지관 월간 운영 실적 요약', ` ○ 조회 조건: ${shownLabel}`, ` ○ 총괄: 진행 ${nums(rows)}`, ' ○ 부서별 실적'];
+    for (const dp of [...new Set([...DEPARTMENTS, ...rows.map(r => r.department)])]) {
+      const mine = rows.filter(r => r.department === dp);
+      if (!mine.length) continue;
+      lines.push(`  - ${dp}: 진행 ${nums(mine)}`);
+      const names = [...new Set(mine.map(r => r.project_name))]
+        .map(n => mine.filter(r => r.project_name === n))
+        .sort((a, b) => total(b, 'total_participants') - total(a, 'total_participants'));
+      for (const p of names.slice(0, 5)) {
+        const memo = p.find(r => r.summary)?.summary;   // 여러 달이면 가장 최근 요약을 씁니다.
+        lines.push(`    · ${p[0].project_name}: ${won(total(p, 'session_count'))}회, 연인원 ${won(total(p, 'total_participants'))}명${memo ? ` (${memo.replace(/\s+/g, ' ')})` : ''}`);
+      }
+      if (names.length > 5) lines.push(`    · 그 밖의 사업 ${names.length - 5}개`);
+    }
+    lines.push(' ※ 실인원은 실적별 인원을 더한 값으로, 중복 참여자가 포함될 수 있음');
+    return lines.join('\r\n');
+  }
+  return { el, load };
+}
+
+function editReport(r, reload, y, m, dp) {
+  const years = yearList();
+  const ry = r?.report_month.slice(0, 4) || y;
+  if (!years.some(o => o[0] === ry)) years.push([ry, ry + '년']);
+  const year = select(years, ry);
+  const month = select(monthList, r ? r.report_month.slice(5, 7) : m || today().slice(5, 7));
+  const dept = select([['', '선택해 주세요'], ...DEPARTMENTS], r?.department || dp || '', { required: true });
+  const name = h('input', { required: true, maxlength: 100, value: r?.project_name || '' });
+  const who = h('input', { required: true, maxlength: 50, value: r?.manager_name || '' });
+  const memo = h('input', { maxlength: 200, value: r?.summary || '' });
+  // 숫자 칸: 숫자만 받고 세 자리마다 쉼표를 붙입니다.
+  const number = v => h('input', {
+    inputmode: 'numeric', required: true, maxlength: 17, value: v == null ? '' : won(v),
+    oninput: e => { const n = e.target.value.replace(/\D/g, ''); e.target.value = n ? won(n) : ''; }
+  });
+  const read = i => Number(i.value.replace(/\D/g, ''));
+  const times = number(r?.session_count), uniq = number(r?.unique_participants), all = number(r?.total_participants), money = number(r?.budget_spent);
+  const err = h('p', { class: 'error', role: 'alert' });
+  const save = h('button', { class: 'primary' }, r ? '수정 내용 저장' : '실적 저장');
+
+  const d = openDialog(r ? '실적 수정' : '실적 입력', h('form', {
+    class: 'stack',
+    onsubmit: e => {
+      e.preventDefault();
+      err.textContent = '';
+      busy(save, async () => {
+        const row = {
+          report_month: `${year.value}-${month.value}-01`, department: dept.value, project_name: name.value.trim(), manager_name: who.value.trim(),
+          session_count: read(times), unique_participants: read(uniq), total_participants: read(all), budget_spent: read(money), summary: memo.value.trim() || null
+        };
+        if (!row.project_name || !row.manager_name) throw easy('사업명과 담당자를 입력해 주세요.');
+        if (row.total_participants < row.unique_participants) throw easy('연인원은 실인원과 같거나 많아야 합니다.');
+        if (r) await runChange(db.from('monthly_reports').update(row).eq('id', r.id));
+        else await run(db.from('monthly_reports').insert(row));
+        d.close();
+        toast(`${monthText(row.report_month)} 실적을 ${r ? '수정' : '저장'}했습니다.`);
+        await reload();
+      }, m => { err.textContent = m; });
+    }
+  },
+  h('div', { class: 'grid' },
+    field('연도', year), field('월', month), field('담당부서', dept), field('담당자', who), field('사업명', name, 'full'),
+    field('진행 횟수(회)', times), field('실인원(명)', uniq), field('연인원(명)', all), field('예산 집행액(원)', money),
+    field('주요 활동 한 줄 요약', memo, 'full')),
+  h('p', { class: 'sub' }, '해당 없는 숫자 칸에는 0을 적어 주세요.'),
+  err, h('div', null, save)), { form: true });
+}
+
+start().catch(e => { console.error(e); notice('화면을 열지 못했습니다', easyError(e), btn('새로고침', () => location.reload(), 'primary')); });
+})();
+</script>
+</body>
+</html>
+<!--
+[Supabase 주소와 공개 열쇠 넣는 곳]
+이 파일 맨 위의 SUPABASE_URL 따옴표 안에 프로젝트 주소(https://....supabase.co)를, 바로 아래 SUPABASE_ANON_KEY 따옴표 안에 공개 열쇠(anon key)를 붙여 넣고 저장하세요.
+두 값은 Supabase 프로젝트의 Settings > API(또는 API Keys) 화면에서 볼 수 있습니다. service_role 비밀 키는 절대 넣지 마세요.
+-->
